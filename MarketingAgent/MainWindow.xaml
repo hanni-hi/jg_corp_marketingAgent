@@ -5,8 +5,197 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="clr-namespace:MarketingAgent"
         mc:Ignorable="d"
-        Title="Marketing AI Agent" Height="900" Width="1440">
+        Title="Marketing AI Agent" Height="900" Width="1440" MinHeight="700" MinWidth="980"
+        WindowStartupLocation="CenterScreen" Language="ko-KR" FontFamily="Segoe UI, Malgun Gothic"
+        FontSize="13" Foreground="{DynamicResource TextBrush}" Background="{DynamicResource PageBrush}"
+        UseLayoutRounding="True">
+    <Window.Resources>
+        <ResourceDictionary Source="Resources/DashboardStyles.xaml" />
+    </Window.Resources>
     <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <Border Background="{StaticResource HeaderBrush}" Padding="28,16">
+            <DockPanel LastChildFill="True">
+                <Border DockPanel.Dock="Right" Background="{StaticResource HeaderBadgeBrush}" CornerRadius="16"
+                        VerticalAlignment="Center" Padding="13,7">
+                    <StackPanel Orientation="Horizontal">
+                        <Ellipse Width="8" Height="8" Fill="{StaticResource SuccessBrush}" Margin="0,0,8,0" />
+                        <TextBlock Text="시스템 상태 · 로컬 테스트 모드" Foreground="White" />
+                    </StackPanel>
+                </Border>
+                <StackPanel>
+                    <TextBlock Text="Marketing AI Agent" Foreground="White" FontSize="24" FontWeight="SemiBold" />
+                    <TextBlock Text="YouTube Marketing Dashboard" Foreground="{StaticResource HeaderMutedBrush}"
+                               Margin="0,3,0,0" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
 
+        <Grid Grid.Row="1" Margin="24,20,24,24">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="3*" />
+                <RowDefinition Height="16" />
+                <RowDefinition Height="*" MinHeight="146" />
+            </Grid.RowDefinitions>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="1.03*" MinWidth="258" />
+                <ColumnDefinition Width="16" />
+                <ColumnDefinition Width="1.52*" MinWidth="340" />
+                <ColumnDefinition Width="16" />
+                <ColumnDefinition Width="0.85*" MinWidth="228" />
+            </Grid.ColumnDefinitions>
+
+            <Border Style="{StaticResource Card}">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Top">
+                        <TextBlock Text="영상 불러오기" Style="{StaticResource SectionHeading}" Margin="0,0,0,16" />
+                        <TextBlock Text="영상 URL" Style="{StaticResource FieldLabel}" />
+                        <TextBox Style="{StaticResource Input}" Text="{Binding VideoUrl, UpdateSourceTrigger=PropertyChanged}"
+                                 AutomationProperties.Name="영상 URL" />
+                        <TextBlock Text="테스트 모드에서는 샘플 영상을 불러옵니다."
+                                   Style="{StaticResource SecondaryText}" Margin="0,7,0,10" />
+                        <Button Content="영상 불러오기" Command="{Binding LoadVideosCommand}"
+                                Style="{StaticResource ActionButton}" />
+                        <TextBlock Text="{Binding Videos.Count, StringFormat='영상 목록 · {0}개'}"
+                                   Style="{StaticResource FieldLabel}" Margin="0,16,0,8" />
+                    </StackPanel>
+                    <Grid>
+                        <ListBox ItemsSource="{Binding Videos}" SelectedItem="{Binding SelectedVideo, Mode=TwoWay}"
+                                 ItemContainerStyle="{StaticResource VideoListItem}" AutomationProperties.Name="영상 목록"
+                                 BorderThickness="0" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 ScrollViewer.VerticalScrollBarVisibility="Auto">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel>
+                                        <Border DockPanel.Dock="Left" Width="64" Height="43" CornerRadius="6" Margin="0,0,10,0"
+                                                VerticalAlignment="Center" Background="{StaticResource HeaderBadgeBrush}">
+                                            <Path Data="M 0,0 L 0,12 L 10,6 Z" Fill="{StaticResource HeaderMutedBrush}"
+                                                  HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Border>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="NoWrap"
+                                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" />
+                                            <TextBlock Text="{Binding ChannelName}" Style="{StaticResource SecondaryText}" />
+                                            <TextBlock Text="{Binding PublishedAt, StringFormat=yyyy.MM.dd}"
+                                                       Style="{StaticResource SecondaryText}" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                        <TextBlock Text="영상 불러오기를 눌러 목록을 채워 주세요." Foreground="{StaticResource MutedBrush}"
+                                   VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Videos.Count}" Value="0">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </Grid>
+                </DockPanel>
+            </Border>
+
+            <Border Grid.Column="2" Style="{StaticResource Card}">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel>
+                        <TextBlock Text="영상 선택 및 분석" Style="{StaticResource SectionHeading}" Margin="0,0,0,16" />
+                        <Border Style="{StaticResource Inset}">
+                            <StackPanel>
+                                <TextBlock Text="{Binding SelectedVideo.Title, FallbackValue='선택한 영상이 없습니다.'}"
+                                           FontSize="15" FontWeight="SemiBold" />
+                                <StackPanel Orientation="Horizontal" Margin="0,5,0,0"
+                                            Visibility="{Binding HasSelectedVideo, Converter={StaticResource BooleanToVisibility}}">
+                                    <TextBlock Text="{Binding SelectedVideo.ChannelName}" Style="{StaticResource SecondaryText}" />
+                                    <TextBlock Text=" · " Style="{StaticResource SecondaryText}" />
+                                    <TextBlock Text="{Binding SelectedVideo.PublishedAt, StringFormat=yyyy.MM.dd}"
+                                               Style="{StaticResource SecondaryText}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                        <DockPanel Margin="0,16,0,8">
+                            <Button DockPanel.Dock="Right" Content="AI 분석" Command="{Binding AnalyzeVideoCommand}"
+                                    Style="{StaticResource ActionButton}" />
+                            <TextBlock Text="영상 속 고민 한 줄 요약" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        </DockPanel>
+                        <Border Style="{StaticResource Inset}">
+                            <TextBlock Text="{Binding ConcernSummary}" />
+                        </Border>
+                        <DockPanel Margin="0,16,0,8">
+                            <TextBlock DockPanel.Dock="Right" Style="{StaticResource SecondaryText}">
+                                <TextBlock.Text>
+                                    <MultiBinding StringFormat="{}{0} / {1}자">
+                                        <Binding Path="CommentLength" />
+                                        <Binding Path="MaxCommentLength" />
+                                    </MultiBinding>
+                                </TextBlock.Text>
+                            </TextBlock>
+                            <TextBlock Text="댓글 초안" FontWeight="SemiBold" />
+                        </DockPanel>
+                        <TextBox Style="{StaticResource Input}" Text="{Binding CommentText, UpdateSourceTrigger=PropertyChanged}"
+                                 IsEnabled="{Binding HasSelectedVideo}" MaxLength="{Binding MaxCommentLength}" Height="100"
+                                 AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                                 AutomationProperties.Name="댓글 초안" />
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+
+            <Border Grid.Column="4" Style="{StaticResource Card}">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel>
+                        <TextBlock Text="댓글 검토" Style="{StaticResource SectionHeading}" Margin="0,0,0,16" />
+                        <TextBlock Text="테스트 프로필" Style="{StaticResource FieldLabel}" />
+                        <ComboBox ItemsSource="{Binding Profiles}" SelectedItem="{Binding SelectedProfile, Mode=TwoWay}"
+                                  MinHeight="36" Padding="10,6" AutomationProperties.Name="테스트 프로필" />
+                        <Border Style="{StaticResource Inset}" Margin="0,14,0,14">
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Right" Text="{Binding TodayTestCount, StringFormat={}{0}회}"
+                                           FontWeight="SemiBold" FontSize="20" Foreground="{StaticResource PrimaryBrush}" />
+                                <TextBlock Text="오늘 테스트 횟수" Style="{StaticResource SecondaryText}" VerticalAlignment="Center" />
+                            </DockPanel>
+                        </Border>
+                        <Button Content="댓글 달기 (테스트)" Style="{StaticResource ActionButton}"
+                                Command="{Binding TestCommentCommand}" />
+                        <TextBlock Text="테스트 결과는 이 실행의 활동 기록에만 저장됩니다."
+                                   Style="{StaticResource SecondaryText}" Margin="0,8,0,16" />
+                        <TextBlock Text="작업 진행 상태" Style="{StaticResource FieldLabel}" />
+                        <Border Style="{StaticResource Inset}">
+                            <TextBlock Text="{Binding ProgressStatus}" AutomationProperties.LiveSetting="Polite" />
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+
+            <Border Grid.Row="2" Grid.ColumnSpan="5" Style="{StaticResource Card}" Padding="20,14">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Text="활동 기록" Style="{StaticResource SectionHeading}" Margin="0,0,0,10" />
+                    <DataGrid ItemsSource="{Binding ActivityLogs}" AutoGenerateColumns="False"
+                              IsReadOnly="True" CanUserAddRows="False" CanUserDeleteRows="False" HeadersVisibility="Column"
+                              RowHeight="32" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{StaticResource LineBrush}"
+                              BorderThickness="0" Background="Transparent" ColumnHeaderStyle="{StaticResource LogHeader}"
+                              AutomationProperties.Name="활동 기록">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="실행 시간" Width="150" ElementStyle="{StaticResource LogText}"
+                                                Binding="{Binding ExecutedAt, StringFormat=yyyy.MM.dd HH:mm:ss}" />
+                            <DataGridTextColumn Header="영상 제목" Width="1.4*" ElementStyle="{StaticResource LogText}"
+                                                Binding="{Binding VideoTitle}" />
+                            <DataGridTextColumn Header="프로필" Width="120" ElementStyle="{StaticResource LogText}"
+                                                Binding="{Binding ProfileName}" />
+                            <DataGridTextColumn Header="댓글 내용" Width="2*" ElementStyle="{StaticResource LogText}"
+                                                Binding="{Binding CommentText}" />
+                            <DataGridTextColumn Header="상태" Width="110" ElementStyle="{StaticResource LogText}"
+                                                Binding="{Binding Status}" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </DockPanel>
+            </Border>
+        </Grid>
     </Grid>
 </Window>

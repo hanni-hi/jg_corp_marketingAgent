@@ -8,16 +8,18 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Navigation;
 using System.Windows.Shapes;
+using MarketingAgent.ViewModels;
 
 namespace MarketingAgent;
 
 /// <summary>
-/// Interaction logic for MainWindow.xaml
+/// 메인 창을 초기화하고 화면 상태를 연결합니다.
 /// </summary>
 public partial class MainWindow : Window
 {
     public MainWindow()
     {
         InitializeComponent();
+        DataContext = new MainViewModel();
     }
 }
