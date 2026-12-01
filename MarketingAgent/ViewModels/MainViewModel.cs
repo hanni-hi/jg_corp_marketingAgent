@@ -8,9 +8,16 @@ namespace MarketingAgent.ViewModels;
 /// <summary>메인 화면의 영상 목록, 댓글 초안, 활동 기록 및 선택 상태를 관리합니다.</summary>
 public sealed class MainViewModel : ViewModelBase
 {
+    private static readonly TimeSpan ResultLifetime = TimeSpan.FromMinutes(2);
+    private readonly YouTubeService _youTubeService = new();
     private VideoItem? _selectedVideo;
     private CommentDraft? _activeDraft;
+    private string _searchKeyword = string.Empty;
     private string _videoUrl = string.Empty;
+    private bool _isLoading;
+    private string _videoSource = "영상 목록 · 선택 대기";
+    private (string Keyword, IReadOnlyList<VideoItem> Results, DateTimeOffset ExpiresAt)? _lastSearch;
+    private (VideoItem Video, DateTimeOffset ExpiresAt)? _lastLookup;
     private string _selectedProfile;
     private string _progressStatus = "영상 목록을 불러와 주세요.";
 
@@ -19,7 +26,11 @@ public sealed class MainViewModel : ViewModelBase
     public MainViewModel()
     {
         _selectedProfile = Profiles[0];
-        LoadVideosCommand = new RelayCommand(_ => LoadVideos());
+        LoadVideosCommand = new RelayCommand(_ => LoadVideos(), _ => !IsLoading);
+        SearchVideosCommand = new RelayCommand(async _ => await SearchVideosAsync(),
+            _ => !IsLoading && !string.IsNullOrWhiteSpace(SearchKeyword));
+        LoadVideoByUrlCommand = new RelayCommand(async _ => await LoadVideoByUrlAsync(),
+            _ => !IsLoading && !string.IsNullOrWhiteSpace(VideoUrl));
         AnalyzeVideoCommand = new RelayCommand(_ => AnalyzeVideo(), _ => SelectedVideo is not null);
         TestCommentCommand = new RelayCommand(_ => TestComment(), _ =>
             SelectedVideo is not null && !string.IsNullOrWhiteSpace(CommentText)
@@ -36,13 +47,53 @@ public sealed class MainViewModel : ViewModelBase
         Array.AsReadOnly(new[] { "브랜드 운영", "콘텐츠 기획", "커뮤니티 운영" });
 
     public RelayCommand LoadVideosCommand { get; }
+    public RelayCommand SearchVideosCommand { get; }
+    public RelayCommand LoadVideoByUrlCommand { get; }
     public RelayCommand AnalyzeVideoCommand { get; }
     public RelayCommand TestCommentCommand { get; }
+
+    public string SearchKeyword
+    {
+        get => _searchKeyword;
+        set
+        {
+            if (SetProperty(ref _searchKeyword, value))
+            {
+                SearchVideosCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
 
     public string VideoUrl
     {
         get => _videoUrl;
-        set => SetProperty(ref _videoUrl, value);
+        set
+        {
+            if (SetProperty(ref _videoUrl, value))
+            {
+                LoadVideoByUrlCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
+
+    public bool IsLoading
+    {
+        get => _isLoading;
+        private set
+        {
+            if (SetProperty(ref _isLoading, value))
+            {
+                SearchVideosCommand.RaiseCanExecuteChanged();
+                LoadVideoByUrlCommand.RaiseCanExecuteChanged();
+                LoadVideosCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
+
+    public string VideoSource
+    {
+        get => _videoSource;
+        private set => SetProperty(ref _videoSource, value);
     }
 
     public VideoItem? SelectedVideo
@@ -66,7 +117,7 @@ public sealed class MainViewModel : ViewModelBase
     public bool HasSelectedVideo => SelectedVideo is not null;
 
     public string ConcernSummary => string.IsNullOrWhiteSpace(_activeDraft?.ConcernSummary)
-        ? "AI 분석을 실행하면 한 줄 요약이 표시됩니다."
+        ? "샘플 분석을 실행하면 한 줄 요약 예시가 표시됩니다."
         : _activeDraft.ConcernSummary;
 
     public string CommentText
@@ -111,15 +162,110 @@ public sealed class MainViewModel : ViewModelBase
     /// <summary>네트워크 요청 없이 일관된 샘플 목록을 채웁니다.</summary>
     private void LoadVideos()
     {
-        if (Videos.Count == 0)
+        SetVideos(SampleVideos.Items, "영상 목록 · 샘플 데이터 모드");
+        ProgressStatus = $"샘플 영상 {Videos.Count}개를 불러왔습니다.";
+    }
+
+    private Task SearchVideosAsync()
+    {
+        var keyword = SearchKeyword.Trim();
+        return RunYouTubeRequestAsync("YouTube 영상을 검색하는 중입니다.", async () =>
         {
-            foreach (var video in SampleVideos.Items)
+            // 바로 반복한 검색은 최근 결과를 재사용해 API 호출을 줄입니다.
+            IReadOnlyList<VideoItem> results;
+            if (_lastSearch is { } cached && cached.Keyword == keyword && cached.ExpiresAt > DateTimeOffset.UtcNow)
             {
-                Videos.Add(video);
+                results = cached.Results;
             }
+            else
+            {
+                results = await _youTubeService.SearchAsync(keyword);
+                _lastSearch = (keyword, results, DateTimeOffset.UtcNow + ResultLifetime);
+            }
+
+            SetVideos(results, "영상 목록 · YouTube API 모드");
+            ProgressStatus = results.Count == 0
+                ? "검색 결과가 없습니다. 다른 키워드로 검색해 주세요."
+                : $"YouTube 영상 {results.Count}개를 찾았습니다.";
+        });
+    }
+
+    private Task LoadVideoByUrlAsync()
+    {
+        if (IsLoading)
+        {
+            return Task.CompletedTask;
         }
 
-        ProgressStatus = $"샘플 영상 {Videos.Count}개를 불러왔습니다.";
+        var videoId = YouTubeService.GetVideoId(VideoUrl);
+        if (videoId is null)
+        {
+            ProgressStatus = "올바른 YouTube 영상 URL을 입력해 주세요. 일반 영상, 공유 링크, Shorts를 지원합니다.";
+            return Task.CompletedTask;
+        }
+
+        return RunYouTubeRequestAsync("YouTube 영상 정보를 불러오는 중입니다.", async () =>
+        {
+            var video = _lastLookup is { } cached && cached.Video.VideoId == videoId
+                && cached.ExpiresAt > DateTimeOffset.UtcNow
+                ? cached.Video
+                : await _youTubeService.GetVideoAsync(videoId);
+            if (video is null)
+            {
+                ProgressStatus = "영상 조회에 실패했습니다. 링크가 재생 가능한 공개 영상인지 확인해 주세요.";
+                return;
+            }
+
+            if (!ReferenceEquals(video, _lastLookup?.Video))
+            {
+                _lastLookup = (video, DateTimeOffset.UtcNow + ResultLifetime);
+            }
+
+            SetVideos([video], "영상 목록 · YouTube API 모드");
+            SelectedVideo = video;
+            ProgressStatus = "YouTube 영상 정보를 불러왔습니다.";
+        });
+    }
+
+    private async Task RunYouTubeRequestAsync(string loadingMessage, Func<Task> request)
+    {
+        if (IsLoading)
+        {
+            return;
+        }
+
+        IsLoading = true;
+        ProgressStatus = loadingMessage;
+        try
+        {
+            await request();
+        }
+        catch (YouTubeServiceException exception)
+        {
+            ProgressStatus = exception.Message;
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    private void SetVideos(IReadOnlyList<VideoItem> items, string source)
+    {
+        VideoSource = source;
+        if (Videos.SequenceEqual(items))
+        {
+            return;
+        }
+
+        var selectedId = SelectedVideo?.VideoId;
+        Videos.Clear();
+        foreach (var video in items)
+        {
+            Videos.Add(video);
+        }
+
+        SelectedVideo = items.FirstOrDefault(video => video.VideoId == selectedId);
     }
 
     /// <summary>샘플 요약을 표시하고, 빈 댓글 초안에만 예시 문구를 채웁니다.</summary>

@@ -23,7 +23,7 @@
                         VerticalAlignment="Center" Padding="13,7">
                     <StackPanel Orientation="Horizontal">
                         <Ellipse Width="8" Height="8" Fill="{StaticResource SuccessBrush}" Margin="0,0,8,0" />
-                        <TextBlock Text="시스템 상태 · 로컬 테스트 모드" Foreground="White" />
+                        <TextBlock Text="댓글 · 로컬 테스트" Foreground="White" />
                     </StackPanel>
                 </Border>
                 <StackPanel>
@@ -51,16 +51,36 @@
             <Border Style="{StaticResource Card}">
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Top">
-                        <TextBlock Text="영상 불러오기" Style="{StaticResource SectionHeading}" Margin="0,0,0,16" />
+                        <DockPanel Margin="0,0,0,12">
+                            <Button DockPanel.Dock="Right" Content="샘플 불러오기" Command="{Binding LoadVideosCommand}"
+                                    Style="{StaticResource ActionButton}" />
+                            <TextBlock Text="영상 불러오기" Style="{StaticResource SectionHeading}" VerticalAlignment="Center" />
+                        </DockPanel>
+                        <TextBlock Text="검색 키워드" Style="{StaticResource FieldLabel}" />
+                        <DockPanel Margin="0,0,0,8">
+                            <Button DockPanel.Dock="Right" Content="영상 검색" Command="{Binding SearchVideosCommand}"
+                                    Style="{StaticResource ActionButton}" Margin="8,0,0,0" />
+                            <TextBox Style="{StaticResource Input}" Text="{Binding SearchKeyword, UpdateSourceTrigger=PropertyChanged}"
+                                     AutomationProperties.Name="검색 키워드" />
+                        </DockPanel>
                         <TextBlock Text="영상 URL" Style="{StaticResource FieldLabel}" />
-                        <TextBox Style="{StaticResource Input}" Text="{Binding VideoUrl, UpdateSourceTrigger=PropertyChanged}"
-                                 AutomationProperties.Name="영상 URL" />
-                        <TextBlock Text="테스트 모드에서는 샘플 영상을 불러옵니다."
-                                   Style="{StaticResource SecondaryText}" Margin="0,7,0,10" />
-                        <Button Content="영상 불러오기" Command="{Binding LoadVideosCommand}"
-                                Style="{StaticResource ActionButton}" />
-                        <TextBlock Text="{Binding Videos.Count, StringFormat='영상 목록 · {0}개'}"
-                                   Style="{StaticResource FieldLabel}" Margin="0,16,0,8" />
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="URL로 불러오기" Command="{Binding LoadVideoByUrlCommand}"
+                                    Style="{StaticResource ActionButton}" Margin="8,0,0,0" />
+                            <TextBox Style="{StaticResource Input}" Text="{Binding VideoUrl, UpdateSourceTrigger=PropertyChanged}"
+                                     AutomationProperties.Name="영상 URL" />
+                        </DockPanel>
+                        <ProgressBar IsIndeterminate="{Binding IsLoading}" Height="4" Margin="0,8,0,0"
+                                     Foreground="{StaticResource PrimaryBrush}" AutomationProperties.Name="YouTube API 요청 중"
+                                     Visibility="{Binding IsLoading, Converter={StaticResource BooleanToVisibility}}" />
+                        <TextBlock Style="{StaticResource FieldLabel}" Margin="0,12,0,8">
+                            <TextBlock.Text>
+                                <MultiBinding StringFormat="{}{0} · {1}개">
+                                    <Binding Path="VideoSource" />
+                                    <Binding Path="Videos.Count" />
+                                </MultiBinding>
+                            </TextBlock.Text>
+                        </TextBlock>
                     </StackPanel>
                     <Grid>
                         <ListBox ItemsSource="{Binding Videos}" SelectedItem="{Binding SelectedVideo, Mode=TwoWay}"
@@ -72,8 +92,22 @@
                                     <DockPanel>
                                         <Border DockPanel.Dock="Left" Width="64" Height="43" CornerRadius="6" Margin="0,0,10,0"
                                                 VerticalAlignment="Center" Background="{StaticResource HeaderBadgeBrush}">
-                                            <Path Data="M 0,0 L 0,12 L 10,6 Z" Fill="{StaticResource HeaderMutedBrush}"
-                                                  HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            <Grid ClipToBounds="True">
+                                                <Path Data="M 0,0 L 0,12 L 10,6 Z" Fill="{StaticResource HeaderMutedBrush}"
+                                                      HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                <Image Stretch="UniformToFill">
+                                                    <Image.Style>
+                                                        <Style TargetType="Image">
+                                                            <Setter Property="Source" Value="{Binding ThumbnailUrl}" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding ThumbnailUrl}" Value="">
+                                                                    <Setter Property="Source" Value="{x:Null}" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Image.Style>
+                                                </Image>
+                                            </Grid>
                                         </Border>
                                         <StackPanel VerticalAlignment="Center">
                                             <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="NoWrap"
@@ -86,7 +120,7 @@
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
                         </ListBox>
-                        <TextBlock Text="영상 불러오기를 눌러 목록을 채워 주세요." Foreground="{StaticResource MutedBrush}"
+                        <TextBlock Text="표시할 영상이 없습니다." Foreground="{StaticResource MutedBrush}"
                                    VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False">
                             <TextBlock.Style>
                                 <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
@@ -121,7 +155,7 @@
                             </StackPanel>
                         </Border>
                         <DockPanel Margin="0,16,0,8">
-                            <Button DockPanel.Dock="Right" Content="AI 분석" Command="{Binding AnalyzeVideoCommand}"
+                            <Button DockPanel.Dock="Right" Content="샘플 분석" Command="{Binding AnalyzeVideoCommand}"
                                     Style="{StaticResource ActionButton}" />
                             <TextBlock Text="영상 속 고민 한 줄 요약" FontWeight="SemiBold" VerticalAlignment="Center" />
                         </DockPanel>
@@ -167,7 +201,7 @@
                                    Style="{StaticResource SecondaryText}" Margin="0,8,0,16" />
                         <TextBlock Text="작업 진행 상태" Style="{StaticResource FieldLabel}" />
                         <Border Style="{StaticResource Inset}">
-                            <TextBlock Text="{Binding ProgressStatus}" AutomationProperties.LiveSetting="Polite" />
+                            <TextBlock Text="{Binding ProgressStatus}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                         </Border>
                     </StackPanel>
                 </ScrollViewer>
