@@ -197,23 +197,48 @@
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel>
                         <TextBlock Text="댓글 검토" Style="{StaticResource SectionHeading}" Margin="0,0,0,16" />
-                        <TextBlock Text="테스트 프로필" Style="{StaticResource FieldLabel}" />
+                        <TextBlock Text="기록 프로필" Style="{StaticResource FieldLabel}" />
                         <ComboBox ItemsSource="{Binding Profiles}" SelectedItem="{Binding SelectedProfile, Mode=TwoWay}"
-                                  MinHeight="36" Padding="10,6" AutomationProperties.Name="테스트 프로필" />
+                                  MinHeight="36" Padding="10,6" AutomationProperties.Name="기록 프로필" />
                         <Border Style="{StaticResource Inset}" Margin="0,14,0,14">
-                            <DockPanel>
-                                <TextBlock DockPanel.Dock="Right" Text="{Binding TodayTestCount, StringFormat={}{0}회}"
-                                           FontWeight="SemiBold" FontSize="20" Foreground="{StaticResource PrimaryBrush}" />
-                                <TextBlock Text="오늘 테스트 횟수" Style="{StaticResource SecondaryText}" VerticalAlignment="Center" />
-                            </DockPanel>
+                            <StackPanel>
+                                <DockPanel>
+                                    <TextBlock DockPanel.Dock="Right"
+                                               Text="{Binding TodayActivityCount, StringFormat={}{0}회, TargetNullValue=—}"
+                                               FontWeight="SemiBold" FontSize="20" Foreground="{StaticResource PrimaryBrush}" />
+                                    <TextBlock Text="오늘 작업 횟수" Style="{StaticResource SecondaryText}" VerticalAlignment="Center" />
+                                </DockPanel>
+                                <TextBlock Text="{Binding TodayTestCount, StringFormat=오늘 로컬 테스트 {0}회, TargetNullValue=오늘 로컬 테스트 —}"
+                                           Style="{StaticResource SecondaryText}" />
+                            </StackPanel>
                         </Border>
+                        <Button Content="유튜브 영상 열기" Style="{StaticResource ActionButton}"
+                                Command="{Binding OpenVideoCommand}" Margin="0,0,0,8" />
+                        <Button Content="댓글 복사" Style="{StaticResource ActionButton}"
+                                Command="{Binding CopyCommentCommand}" Margin="0,0,0,8" />
+                        <Button Content="게시 확인 및 기록" Style="{StaticResource ActionButton}"
+                                Command="{Binding ConfirmPostCommand}" Margin="0,0,0,8" />
+                        <TextBlock Text="브라우저에서 직접 게시한 뒤 확인해 주세요."
+                                   TextWrapping="Wrap" Style="{StaticResource SecondaryText}" Margin="0,0,0,14" />
                         <Button Content="댓글 달기 (테스트)" Style="{StaticResource ActionButton}"
                                 Command="{Binding TestCommentCommand}" />
-                        <TextBlock Text="테스트 결과는 이 실행의 활동 기록에만 저장됩니다."
-                                   Style="{StaticResource SecondaryText}" Margin="0,8,0,16" />
-                        <TextBlock Text="작업 진행 상태" Style="{StaticResource FieldLabel}" />
+                        <TextBlock Text="작업 진행 상태" Style="{StaticResource FieldLabel}" Margin="0,14,0,0" />
                         <Border Style="{StaticResource Inset}">
-                            <TextBlock Text="{Binding ProgressStatus}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                            <StackPanel>
+                                <TextBlock Text="{Binding ProgressStatus}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                                <TextBlock Text="{Binding DatabaseLoadError}" TextWrapping="Wrap">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock" BasedOn="{StaticResource SecondaryText}">
+                                            <Setter Property="Margin" Value="0,6,0,0" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding DatabaseLoadError}" Value="{x:Null}">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </StackPanel>
                         </Border>
                     </StackPanel>
                 </ScrollViewer>
@@ -230,13 +255,15 @@
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="실행 시간" Width="150" ElementStyle="{StaticResource LogText}"
                                                 Binding="{Binding ExecutedAt, StringFormat=yyyy.MM.dd HH:mm:ss}" />
+                            <DataGridTextColumn Header="영상 ID" Width="115" ElementStyle="{StaticResource LogText}"
+                                                Binding="{Binding VideoId}" />
                             <DataGridTextColumn Header="영상 제목" Width="1.4*" ElementStyle="{StaticResource LogText}"
                                                 Binding="{Binding VideoTitle}" />
                             <DataGridTextColumn Header="프로필" Width="120" ElementStyle="{StaticResource LogText}"
                                                 Binding="{Binding ProfileName}" />
                             <DataGridTextColumn Header="댓글 내용" Width="2*" ElementStyle="{StaticResource LogText}"
                                                 Binding="{Binding CommentText}" />
-                            <DataGridTextColumn Header="상태" Width="110" ElementStyle="{StaticResource LogText}"
+                            <DataGridTextColumn Header="상태" Width="125" ElementStyle="{StaticResource LogText}"
                                                 Binding="{Binding Status}" />
                         </DataGrid.Columns>
                     </DataGrid>

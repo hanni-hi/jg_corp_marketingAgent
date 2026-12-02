@@ -1,7 +1,10 @@
 using System.Collections.ObjectModel;
+using System.IO;
+using System.Runtime.InteropServices;
 using MarketingAgent.Commands;
 using MarketingAgent.Models;
 using MarketingAgent.Services;
+using Microsoft.Data.Sqlite;
 
 namespace MarketingAgent.ViewModels;
 
@@ -11,6 +14,11 @@ public sealed class MainViewModel : ViewModelBase
     private static readonly TimeSpan ResultLifetime = TimeSpan.FromMinutes(2);
     private readonly YouTubeService _youTubeService = new();
     private readonly GeminiService _geminiService = new();
+    private readonly BrowserService _browserService = new();
+    private readonly DatabaseService _database;
+    private readonly Action<string> _copyToClipboard;
+    private readonly Func<ActivityLog, bool> _confirmManualPost;
+    private bool _isConfirmingPost;
     private CancellationTokenSource? _analysisRequest;
     private string _analysisStatus = string.Empty;
     private VideoItem? _selectedVideo;
@@ -21,23 +29,29 @@ public sealed class MainViewModel : ViewModelBase
     private string _videoSource = "영상 목록 · 선택 대기";
     private (string Keyword, IReadOnlyList<VideoItem> Results, DateTimeOffset ExpiresAt)? _lastSearch;
     private (VideoItem Video, DateTimeOffset ExpiresAt)? _lastLookup;
-    private string _selectedProfile;
+    private string _selectedProfile = string.Empty;
     private string _progressStatus = "영상 목록을 불러와 주세요.";
 
     public const int CommentLimit = 120;
+    private const string DuplicatePostMessage = "이 영상과 프로필의 사용자 게시 확인 기록이 이미 있습니다.";
 
-    public MainViewModel()
+    public MainViewModel(Action<string> copyToClipboard, Func<ActivityLog, bool> confirmManualPost,
+        DatabaseService? database = null)
     {
-        _selectedProfile = Profiles[0];
+        _copyToClipboard = copyToClipboard;
+        _confirmManualPost = confirmManualPost;
+        _database = database ?? new DatabaseService();
         LoadVideosCommand = new RelayCommand(_ => LoadVideos(), _ => !IsLoading);
         SearchVideosCommand = new RelayCommand(async _ => await SearchVideosAsync(),
             _ => !IsLoading && !string.IsNullOrWhiteSpace(SearchKeyword));
         LoadVideoByUrlCommand = new RelayCommand(async _ => await LoadVideoByUrlAsync(),
             _ => !IsLoading && !string.IsNullOrWhiteSpace(VideoUrl));
         AnalyzeVideoCommand = new RelayCommand(async _ => await AnalyzeVideoAsync(), _ => CanAnalyzeVideo);
-        TestCommentCommand = new RelayCommand(_ => TestComment(), _ =>
-            SelectedVideo is not null && !string.IsNullOrWhiteSpace(CommentText)
-                && !string.IsNullOrWhiteSpace(SelectedProfile));
+        TestCommentCommand = new RelayCommand(_ => TestComment(), _ => CanRecordComment);
+        OpenVideoCommand = new RelayCommand(_ => OpenVideo(), _ => SelectedVideo is { IsSample: false });
+        CopyCommentCommand = new RelayCommand(_ => CopyComment(), _ => CanUseComment);
+        ConfirmPostCommand = new RelayCommand(_ => ConfirmPost(), _ => CanConfirmPost);
+        LoadActivityHistory();
     }
 
     public ObservableCollection<VideoItem> Videos { get; } = new();
@@ -46,14 +60,17 @@ public sealed class MainViewModel : ViewModelBase
 
     public ObservableCollection<ActivityLog> ActivityLogs { get; } = new();
 
-    public IReadOnlyList<string> Profiles { get; } =
-        Array.AsReadOnly(new[] { "브랜드 운영", "콘텐츠 기획", "커뮤니티 운영" });
+    public IReadOnlyList<string> Profiles { get; private set; } = [];
+    public string? DatabaseLoadError { get; private set; }
 
     public RelayCommand LoadVideosCommand { get; }
     public RelayCommand SearchVideosCommand { get; }
     public RelayCommand LoadVideoByUrlCommand { get; }
     public RelayCommand AnalyzeVideoCommand { get; }
     public RelayCommand TestCommentCommand { get; }
+    public RelayCommand OpenVideoCommand { get; }
+    public RelayCommand CopyCommentCommand { get; }
+    public RelayCommand ConfirmPostCommand { get; }
 
     public string SearchKeyword
     {
@@ -118,6 +135,7 @@ public sealed class MainViewModel : ViewModelBase
             OnPropertyChanged(nameof(IsAnalyzingSelectedVideo));
             RefreshDraftBindings();
             AnalyzeVideoCommand.RaiseCanExecuteChanged();
+            OpenVideoCommand.RaiseCanExecuteChanged();
             ProgressStatus = value is null ? "영상을 선택해 주세요." : "선택한 영상을 분석하거나 댓글을 작성해 주세요.";
         }
     }
@@ -125,6 +143,11 @@ public sealed class MainViewModel : ViewModelBase
     public bool HasSelectedVideo => SelectedVideo is not null;
 
     private bool CanAnalyzeVideo => SelectedVideo is { } video && (video.IsSample || _analysisRequest is null);
+    private bool CanUseComment => HasSelectedVideo && !IsAnalyzingSelectedVideo
+        && !string.IsNullOrWhiteSpace(CommentText) && CommentText.Length <= CommentLimit;
+    private bool CanRecordComment => DatabaseLoadError is null && CanUseComment
+        && !string.IsNullOrWhiteSpace(SelectedProfile);
+    private bool CanConfirmPost => !_isConfirmingPost && SelectedVideo is { IsSample: false } && CanRecordComment;
     public string AnalyzeButtonText => SelectedVideo?.IsSample == true ? "샘플 분석" : "AI 분석";
     public bool IsAnalyzingSelectedVideo => _analysisRequest is { IsCancellationRequested: false };
 
@@ -179,11 +202,13 @@ public sealed class MainViewModel : ViewModelBase
             if (SetProperty(ref _selectedProfile, value))
             {
                 TestCommentCommand.RaiseCanExecuteChanged();
+                ConfirmPostCommand.RaiseCanExecuteChanged();
             }
         }
     }
 
-    public int TodayTestCount => ActivityLogs.Count(log => log.ExecutedAt.LocalDateTime.Date == DateTime.Today);
+    public int? TodayTestCount { get; private set; }
+    public int? TodayActivityCount { get; private set; }
 
     public string ProgressStatus
     {
@@ -326,17 +351,11 @@ public sealed class MainViewModel : ViewModelBase
             }
 
             var draft = GetOrCreateDraft();
-            var previousAnalysis = draft.AiAnalysis;
             draft.AiAnalysis = result;
             draft.ConcernSummary = result.ConcernSummary;
             var generatedComment = result.IsRelevant ? result.CommentDraft : string.Empty;
             var hasGeneratedComment = !string.IsNullOrWhiteSpace(generatedComment);
-            // 생성이 보류되면 이전 AI 초안만 비우고 직접 작성하거나 수정한 문구는 남깁니다.
-            if (hasGeneratedComment
-                || (previousAnalysis is { IsRelevant: true } && previousAnalysis.CommentDraft == draft.DraftText))
-            {
-                draft.DraftText = hasGeneratedComment ? generatedComment : string.Empty;
-            }
+            draft.DraftText = hasGeneratedComment ? generatedComment : string.Empty;
 
             RefreshDraftBindings();
             AnalysisStatus = hasGeneratedComment
@@ -364,6 +383,7 @@ public sealed class MainViewModel : ViewModelBase
     {
         OnPropertyChanged(nameof(IsAnalyzingSelectedVideo));
         AnalyzeVideoCommand.RaiseCanExecuteChanged();
+        RefreshCommentCommands();
     }
 
     /// <summary>샘플 요약을 표시하고, 빈 댓글 초안에만 예시 문구를 채웁니다.</summary>
@@ -391,17 +411,178 @@ public sealed class MainViewModel : ViewModelBase
             return;
         }
 
-        ActivityLogs.Insert(0, new ActivityLog
-        {
-            ExecutedAt = DateTimeOffset.Now,
-            VideoTitle = video.Title,
-            ProfileName = SelectedProfile,
-            CommentText = CommentText,
-            Status = "테스트 완료"
-        });
-        OnPropertyChanged(nameof(TodayTestCount));
-        ProgressStatus = "로컬 댓글 테스트를 완료했습니다.";
+        SaveActivity(CreateActivity(video, ActivityLog.LocalTestCompleted), "로컬 댓글 테스트를 기록했습니다.",
+            "로컬 댓글 테스트 기록을 저장하지 못했습니다.");
     }
+
+    private void OpenVideo()
+    {
+        if (SelectedVideo is not { } video)
+        {
+            return;
+        }
+
+        try
+        {
+            _browserService.OpenVideo(video);
+            ProgressStatus = "기본 브라우저에 YouTube 영상 열기를 요청했습니다.";
+        }
+        catch (BrowserServiceException exception)
+        {
+            ProgressStatus = exception.Message;
+        }
+    }
+
+    private void CopyComment()
+    {
+        if (!CanUseComment || SelectedVideo is not { } video)
+        {
+            return;
+        }
+
+        var entry = CreateActivity(video, ActivityLog.CommentCopied);
+        try
+        {
+            _copyToClipboard(entry.CommentText);
+        }
+        catch (ExternalException)
+        {
+            ProgressStatus = "클립보드에 댓글을 복사하지 못했습니다. 잠시 후 다시 시도해 주세요.";
+            return;
+        }
+
+        SaveActivity(entry, "댓글을 클립보드에 복사하고 기록했습니다.",
+            "댓글은 복사했지만 활동 기록을 저장하지 못했습니다.");
+    }
+
+    private void ConfirmPost()
+    {
+        if (!CanConfirmPost || SelectedVideo is not { } video)
+        {
+            return;
+        }
+
+        var entry = CreateActivity(video, ActivityLog.UserPostConfirmed);
+        _isConfirmingPost = true;
+        ConfirmPostCommand.RaiseCanExecuteChanged();
+        try
+        {
+            if (_database.HasPostConfirmation(entry.ProfileName, entry.VideoId))
+            {
+                ProgressStatus = DuplicatePostMessage;
+                return;
+            }
+
+            if (!_confirmManualPost(entry))
+            {
+                ProgressStatus = "게시 확인을 취소했습니다.";
+                return;
+            }
+
+            if (!ReferenceEquals(SelectedVideo, video) || IsAnalyzingSelectedVideo
+                || CommentText != entry.CommentText || SelectedProfile != entry.ProfileName)
+            {
+                ProgressStatus = "영상, 프로필 또는 댓글이 변경되었습니다. 현재 내용을 다시 확인해 주세요.";
+                return;
+            }
+
+            SaveActivity(entry, "사용자 게시 확인을 기록했습니다. YouTube API 검증은 수행하지 않았습니다.",
+                "사용자 게시 확인 기록을 저장하지 못했습니다.");
+        }
+        catch (SqliteException)
+        {
+            ProgressStatus = "기존 게시 확인 기록을 조회하지 못했습니다. 잠시 후 다시 시도해 주세요.";
+        }
+        finally
+        {
+            _isConfirmingPost = false;
+            ConfirmPostCommand.RaiseCanExecuteChanged();
+        }
+    }
+
+    private void LoadActivityHistory()
+    {
+        try
+        {
+            _database.Initialize();
+        }
+        catch (Exception exception) when (exception is SqliteException or IOException or UnauthorizedAccessException
+            or DllNotFoundException or TypeInitializationException)
+        {
+            DatabaseLoadError = "활동 기록 DB를 초기화하지 못했습니다. 로컬 앱 데이터 폴더에 접근할 수 있는지 확인한 뒤 앱을 다시 시작해 주세요.";
+            return;
+        }
+
+        try
+        {
+            Profiles = _database.GetProfiles();
+            _selectedProfile = Profiles.FirstOrDefault() ?? string.Empty;
+            foreach (var entry in _database.GetActivities())
+            {
+                ActivityLogs.Add(entry);
+            }
+            RefreshTodayCounts();
+        }
+        catch (Exception exception) when (exception is SqliteException or FormatException)
+        {
+            DatabaseLoadError = "저장된 활동 기록을 불러오지 못했습니다. DB 파일에 접근할 수 있는지 확인해 주세요.";
+        }
+    }
+
+    private void SaveActivity(ActivityLog entry, string successMessage, string failureMessage)
+    {
+        try
+        {
+            if (DatabaseLoadError is not null)
+            {
+                ProgressStatus = failureMessage;
+                return;
+            }
+            if (!_database.TrySaveActivity(entry))
+            {
+                ProgressStatus = DuplicatePostMessage;
+                return;
+            }
+        }
+        catch (Exception exception) when (exception is SqliteException or InvalidOperationException)
+        {
+            ProgressStatus = failureMessage;
+            return;
+        }
+
+        ActivityLogs.Insert(0, entry);
+        try
+        {
+            RefreshTodayCounts();
+            ProgressStatus = successMessage;
+        }
+        catch (SqliteException)
+        {
+            TodayActivityCount = TodayTestCount = null;
+            OnPropertyChanged(nameof(TodayActivityCount));
+            OnPropertyChanged(nameof(TodayTestCount));
+            ProgressStatus = "활동 기록은 저장했지만 오늘의 작업 횟수를 조회하지 못했습니다.";
+        }
+    }
+
+    private void RefreshTodayCounts()
+    {
+        var activities = _database.CountToday();
+        TodayTestCount = _database.CountToday(ActivityLog.LocalTestCompleted);
+        TodayActivityCount = activities;
+        OnPropertyChanged(nameof(TodayActivityCount));
+        OnPropertyChanged(nameof(TodayTestCount));
+    }
+
+    private ActivityLog CreateActivity(VideoItem video, string status) => new()
+    {
+        ExecutedAt = DateTimeOffset.Now,
+        VideoId = video.VideoId,
+        VideoTitle = video.Title,
+        ProfileName = SelectedProfile,
+        CommentText = CommentText,
+        Status = status
+    };
 
     private CommentDraft GetOrCreateDraft()
     {
@@ -421,6 +602,13 @@ public sealed class MainViewModel : ViewModelBase
         OnPropertyChanged(nameof(HasAnalysisBasis));
         OnPropertyChanged(nameof(CommentText));
         OnPropertyChanged(nameof(CommentLength));
+        RefreshCommentCommands();
+    }
+
+    private void RefreshCommentCommands()
+    {
         TestCommentCommand.RaiseCanExecuteChanged();
+        CopyCommentCommand.RaiseCanExecuteChanged();
+        ConfirmPostCommand.RaiseCanExecuteChanged();
     }
 }
