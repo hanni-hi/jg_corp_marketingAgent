@@ -28,6 +28,7 @@ internal static class SampleVideos
     private static VideoItem Create(string id, string title, string channel, int day) => new()
     {
         VideoId = id,
+        IsSample = true,
         Title = title,
         ChannelName = channel,
         PublishedAt = new DateTimeOffset(2026, 11, day, 9, 0, 0, TimeSpan.FromHours(9))

@@ -4,6 +4,7 @@ namespace MarketingAgent.Models;
 public sealed class VideoItem
 {
     public string VideoId { get; init; } = string.Empty;
+    public bool IsSample { get; init; }
     public string Title { get; init; } = string.Empty;
     public string Description { get; init; } = string.Empty;
     public string ChannelName { get; init; } = string.Empty;

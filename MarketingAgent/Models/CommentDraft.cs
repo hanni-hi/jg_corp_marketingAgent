@@ -4,6 +4,8 @@ namespace MarketingAgent.Models;
 public sealed class CommentDraft
 {
     public string VideoId { get; init; } = string.Empty;
+    public bool IsSample { get; init; }
+    public AiAnalysisResult? AiAnalysis { get; set; }
     public string ConcernSummary { get; set; } = string.Empty;
     public string DraftText { get; set; } = string.Empty;
 }

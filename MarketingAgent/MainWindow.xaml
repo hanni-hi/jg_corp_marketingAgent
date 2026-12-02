@@ -155,13 +155,24 @@
                             </StackPanel>
                         </Border>
                         <DockPanel Margin="0,16,0,8">
-                            <Button DockPanel.Dock="Right" Content="샘플 분석" Command="{Binding AnalyzeVideoCommand}"
+                            <Button DockPanel.Dock="Right" Content="{Binding AnalyzeButtonText}" Command="{Binding AnalyzeVideoCommand}"
+                                    Visibility="{Binding HasSelectedVideo, Converter={StaticResource BooleanToVisibility}}"
                                     Style="{StaticResource ActionButton}" />
                             <TextBlock Text="영상 속 고민 한 줄 요약" FontWeight="SemiBold" VerticalAlignment="Center" />
                         </DockPanel>
                         <Border Style="{StaticResource Inset}">
-                            <TextBlock Text="{Binding ConcernSummary}" />
+                            <StackPanel>
+                                <TextBlock Text="{Binding ConcernSummary}" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding AnalysisBasis}" Style="{StaticResource SecondaryText}"
+                                           TextWrapping="Wrap" Margin="0,6,0,0"
+                                           Visibility="{Binding HasAnalysisBasis, Converter={StaticResource BooleanToVisibility}}" />
+                            </StackPanel>
                         </Border>
+                        <ProgressBar Height="4" Margin="0,8,0,0" IsIndeterminate="{Binding IsAnalyzingSelectedVideo}"
+                                     Visibility="{Binding IsAnalyzingSelectedVideo, Converter={StaticResource BooleanToVisibility}}" />
+                        <TextBlock Text="{Binding AnalysisStatus}" TextWrapping="Wrap" Margin="0,6,0,0"
+                                   AutomationProperties.LiveSetting="Polite"
+                                   Visibility="{Binding HasAnalysisStatus, Converter={StaticResource BooleanToVisibility}}" />
                         <DockPanel Margin="0,16,0,8">
                             <TextBlock DockPanel.Dock="Right" Style="{StaticResource SecondaryText}">
                                 <TextBlock.Text>
@@ -174,7 +185,8 @@
                             <TextBlock Text="댓글 초안" FontWeight="SemiBold" />
                         </DockPanel>
                         <TextBox Style="{StaticResource Input}" Text="{Binding CommentText, UpdateSourceTrigger=PropertyChanged}"
-                                 IsEnabled="{Binding HasSelectedVideo}" MaxLength="{Binding MaxCommentLength}" Height="100"
+                                 IsEnabled="{Binding HasSelectedVideo}" IsReadOnly="{Binding IsAnalyzingSelectedVideo}"
+                                 MaxLength="{Binding MaxCommentLength}" Height="100"
                                  AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
                                  AutomationProperties.Name="댓글 초안" />
                     </StackPanel>
